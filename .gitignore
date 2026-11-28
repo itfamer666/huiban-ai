@@ -1,0 +1,5 @@
+node_modules/
+server/.env
+*.zip
+.DS_Store
+/tmp
