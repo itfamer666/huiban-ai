@@ -20,13 +20,19 @@ function loadEnv() {
   if (!fs.existsSync(p)) return;
   fs.readFileSync(p, 'utf8').split('\n').forEach(line => {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2];
+    if (m && !(m[1] in process.env)) {
+      let v = m[2].trim();
+      // 兼容手写引号与意外空格（避免密钥被污染导致 401）
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      process.env[m[1]] = v;
+    }
   });
 }
 loadEnv();
 
 const CFG = {
   port: Number(process.env.PORT || 8788),
+  appId: String(process.env.APP_ID || '').trim(),
   secretId: process.env.SECRET_ID || '',
   secretKey: process.env.SECRET_KEY || '',
   asrEngine: process.env.ASR_ENGINE || '16k_zh',
@@ -34,7 +40,7 @@ const CFG = {
   llmKey: process.env.LLM_API_KEY || '',
   llmModel: process.env.LLM_MODEL || ''
 };
-const ASR_READY = !!(CFG.secretId && CFG.secretKey);
+const ASR_READY = !!(CFG.secretId && CFG.secretKey && CFG.appId);
 const LLM_READY = !!(CFG.llmBase && CFG.llmKey && CFG.llmModel);
 
 /* ---------- 静态文件 ---------- */
@@ -86,7 +92,7 @@ function transcriptContext(utterances, limit) {
 }
 
 /* ---------- HTTP 路由 ---------- */
-const server = http.createServer(async (req, res) => {
+const requestHandler = async (req, res) => {
   try {
     if (req.url === '/api/config') {
       return sendJson(res, 200, { asr: ASR_READY, llm: LLM_READY, asrEngine: CFG.asrEngine });
@@ -126,30 +132,49 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     return sendJson(res, 500, { error: String(e.message || e) });
   }
-});
+};
 
-/* ---------- 腾讯云实时ASR签名（HMAC-SHA1） ---------- */
+const servers = [http.createServer(requestHandler)];
+
+/* ---------- 可选 HTTPS（自签证书）：手机麦克风必需安全上下文 ----------
+ * 生成：openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 3650 -nodes -subj "/CN=<服务器IP>"
+ */
+if (fs.existsSync(path.join(__dirname, 'cert.pem')) && fs.existsSync(path.join(__dirname, 'key.pem'))) {
+  try {
+    const https = require('https');
+    const tls = https.createServer(
+      { cert: fs.readFileSync(path.join(__dirname, 'cert.pem')), key: fs.readFileSync(path.join(__dirname, 'key.pem')) },
+      requestHandler
+    );
+    tls.listen(Number(process.env.TLS_PORT || 8443));
+    servers.push(tls);
+    console.log('  HTTPS: https://0.0.0.0:' + (Number(process.env.TLS_PORT) || 8443) + '（自签证书，浏览器首次访问需手动信任）');
+  } catch (e) { console.log('  HTTPS 启用失败: ' + e.message); }
+}
+
+/* ---------- 腾讯云实时ASR签名（HMAC-SHA1） ----------
+ * 官方格式：wss://asr.cloud.tencent.com/asr/v2/{appid}?{参数按字典序}
+ * 签名原文 = "asr.cloud.tencent.com/asr/v2/{appid}?{排序后的参数串}"（不含 scheme，不含 signature）
+ */
 function asrSignedUrl() {
   const ts = Math.floor(Date.now() / 1000);
   const q = {
+    engine_model_type: CFG.asrEngine,
+    expired: ts + 3600,
+    needvad: 1,
+    nonce: Math.floor(Math.random() * 1e9),
     secretid: CFG.secretId,
     timestamp: ts,
-    expired: ts + 3600,
-    engine_model_type: CFG.asrEngine,
-    voice_format: 1,          // PCM
-    need_vad: 1,
-    no_speech_time: 10000,
-    convert_num_raw: 1
+    voice_format: 1            // PCM
   };
   const sorted = Object.keys(q).sort().map(k => k + '=' + encodeURIComponent(q[k])).join('&');
-  const signStr = '/asr/v2/' + CFG.secretId + '?' + sorted;
-  const signature = crypto.createHmac('sha1', CFG.secretKey).update(signStr).digest('base64');
-  return 'wss://asr.cloud.tencent.com/asr/v2/' + CFG.secretId + '?' + sorted + '&signature=' + encodeURIComponent(signature);
+  const signSrc = 'asr.cloud.tencent.com/asr/v2/' + CFG.appId + '?' + sorted;
+  const signature = crypto.createHmac('sha1', CFG.secretKey).update(signSrc).digest('base64');
+  return 'wss://asr.cloud.tencent.com/asr/v2/' + CFG.appId + '?' + sorted + '&signature=' + encodeURIComponent(signature);
 }
 
-/* ---------- WebSocket：/ws/asr 双向代理 ---------- */
-const wss = new WebSocketServer({ server, path: '/ws/asr' });
-wss.on('connection', (client) => {
+/* ---------- WebSocket：/ws/asr 双向代理（HTTP/HTTPS 各挂一份） ---------- */
+function asrGateway(client) {
   if (!ASR_READY) {
     client.send(JSON.stringify({ code: -1, message: 'ASR 未配置' }));
     return client.close();
@@ -185,9 +210,10 @@ wss.on('connection', (client) => {
     else pending.push(data);
   });
   client.on('close', () => { try { upstream.close(); } catch (e) {} });
-});
+}
+servers.forEach(s => new WebSocketServer({ server: s, path: '/ws/asr' }).on('connection', asrGateway));
 
-server.listen(CFG.port, () => {
+servers[0].listen(CFG.port, () => {
   console.log('会伴服务已启动 http://0.0.0.0:' + CFG.port);
   console.log('  ASR: ' + (ASR_READY ? '已配置 (' + CFG.asrEngine + ')' : '未配置（将使用浏览器内置识别/演示模式）'));
   console.log('  LLM: ' + (LLM_READY ? '已配置 (' + CFG.llmModel + ')' : '未配置（将使用演示应答）'));
