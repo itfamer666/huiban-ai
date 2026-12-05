@@ -73,6 +73,30 @@ function sendJson(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
+/* ---------- 用户登录注册（JSON 文件存储） ---------- */
+const DATA_DIR = path.join(__dirname, 'data');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+function loadUsers() {
+  try { return JSON.parse(fs.readFileSync(USERS_FILE, 'utf8')); } catch (e) { return []; }
+}
+function saveUsers() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(USERS_FILE, JSON.stringify(USERS, null, 2));
+}
+let USERS = loadUsers();
+function hashPass(pass, salt) {
+  return crypto.scryptSync(String(pass), salt, 64).toString('hex');
+}
+function findUserByToken(token) {
+  if (!token) return null;
+  return USERS.find(u => u.token === token) || null;
+}
+function authUser(req) {
+  const h = String(req.headers.authorization || '');
+  return findUserByToken(h.startsWith('Bearer ') ? h.slice(7) : '');
+}
+function pubUser(u) { return { name: u.name, nick: u.nick }; }
+
 /* ---------- LLM 调用（OpenAI 兼容） ---------- */
 async function chat(messages, maxTokens) {
   const resp = await fetch(CFG.llmBase + '/chat/completions', {
@@ -98,7 +122,50 @@ const requestHandler = async (req, res) => {
       return sendJson(res, 200, { asr: ASR_READY, llm: LLM_READY, asrEngine: CFG.asrEngine });
     }
 
+    /* ---- 登录注册 ---- */
+    if (req.url === '/api/auth/register' && req.method === 'POST') {
+      const { name, pass, nick } = await readJson(req);
+      const nm = String(name || '').trim();
+      if (!/^[\w\u4e00-\u9fa5]{2,20}$/.test(nm)) return sendJson(res, 400, { error: '用户名需 2-20 位（字母/数字/下划线/中文）' });
+      if (String(pass || '').length < 6) return sendJson(res, 400, { error: '密码至少 6 位' });
+      if (USERS.find(u => u.name === nm)) return sendJson(res, 409, { error: '用户名已被注册' });
+      const salt = crypto.randomBytes(16).toString('hex');
+      const user = {
+        id: USERS.length + 1, name: nm,
+        nick: String(nick || '').trim().slice(0, 20) || nm,
+        salt, hash: hashPass(pass, salt),
+        token: crypto.randomBytes(32).toString('hex'),
+        created: Date.now()
+      };
+      USERS.push(user); saveUsers();
+      console.log('[auth] 注册 ' + nm);
+      return sendJson(res, 200, Object.assign({ token: user.token }, pubUser(user)));
+    }
+
+    if (req.url === '/api/auth/login' && req.method === 'POST') {
+      const { name, pass } = await readJson(req);
+      const u = USERS.find(x => x.name === String(name || '').trim());
+      const given = hashPass(pass, u ? u.salt : 'x');
+      if (!u || given !== u.hash) return sendJson(res, 401, { error: '用户名或密码不正确' });
+      u.token = crypto.randomBytes(32).toString('hex'); saveUsers();
+      console.log('[auth] 登录 ' + u.name);
+      return sendJson(res, 200, Object.assign({ token: u.token }, pubUser(u)));
+    }
+
+    if (req.url === '/api/auth/me') {
+      const u = authUser(req);
+      if (!u) return sendJson(res, 401, { error: '未登录' });
+      return sendJson(res, 200, pubUser(u));
+    }
+
+    if (req.url === '/api/auth/logout' && req.method === 'POST') {
+      const u = authUser(req);
+      if (u) { u.token = ''; saveUsers(); }
+      return sendJson(res, 200, { ok: true });
+    }
+
     if (req.url === '/api/chat' && req.method === 'POST') {
+      if (!authUser(req)) return sendJson(res, 401, { error: '未登录' });
       if (!LLM_READY) return sendJson(res, 503, { error: 'LLM 未配置' });
       const { question, context } = await readJson(req);
       if (!question) return sendJson(res, 400, { error: '缺少 question' });
@@ -111,6 +178,7 @@ const requestHandler = async (req, res) => {
     }
 
     if (req.url === '/api/summary' && req.method === 'POST') {
+      if (!authUser(req)) return sendJson(res, 401, { error: '未登录' });
       if (!LLM_READY) return sendJson(res, 503, { error: 'LLM 未配置' });
       const { title, utterances, qa } = await readJson(req);
       const messages = [
@@ -211,7 +279,19 @@ function asrGateway(client) {
   });
   client.on('close', () => { try { upstream.close(); } catch (e) {} });
 }
-servers.forEach(s => new WebSocketServer({ server: s, path: '/ws/asr' }).on('connection', asrGateway));
+/* WebSocket 升级路由：/ws/asr?token=xxx（未登录返回 401，防白嫖 ASR 额度） */
+const asrWss = new WebSocketServer({ noServer: true });
+asrWss.on('connection', ws => asrGateway(ws));
+servers.forEach(s => s.on('upgrade', (req, sock, head) => {
+  let u;
+  try { u = new URL(req.url, 'http://localhost'); } catch (e) { return sock.destroy(); }
+  if (u.pathname !== '/ws/asr') return sock.destroy();
+  if (!findUserByToken(u.searchParams.get('token') || '')) {
+    sock.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    return sock.destroy();
+  }
+  asrWss.handleUpgrade(req, sock, head, ws => asrWss.emit('connection', ws));
+}));
 
 servers[0].listen(CFG.port, () => {
   console.log('会伴服务已启动 http://0.0.0.0:' + CFG.port);
