@@ -499,6 +499,32 @@ body{
 }
 .connect ol li.done::before{background:var(--ai);border-color:var(--ai);box-shadow:inset 0 0 0 3px var(--bg)}
 .connect ol li.doing::before{border-color:var(--ai);border-top-color:transparent;animation:spin .8s linear infinite}
+/* ============ Auth 登录注册 ============ */
+#scr-auth .scroll{padding:10px 22px 34px}
+.auth-wrap{display:flex;flex-direction:column;justify-content:center;min-height:100%;padding-top:46px}
+.auth-title{font-size:26px;line-height:1.3;font-weight:800;letter-spacing:-.3px;margin:30px 0 20px}
+.auth-title em{font-style:normal;color:var(--ai)}
+.auth-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-lg);padding:20px 18px 18px;box-shadow:0 18px 60px rgba(0,0,0,.35)}
+.auth-tabs{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;margin-bottom:16px}
+.auth-tabs button{flex:1;border:none;background:transparent;color:var(--ink-dim);font-family:var(--font-body);font-size:12.5px;font-weight:600;padding:8px;border-radius:8px;cursor:pointer;transition:background var(--dur-fast) ease,color var(--dur-fast) ease}
+.auth-tabs button.on{background:var(--surface-3);color:var(--ink)}
+.field{margin-bottom:13px}
+.field label{display:block;font-size:11.5px;color:var(--ink-dim);margin-bottom:7px}
+.field input{width:100%;background:var(--bg);border:1px solid var(--line-strong);border-radius:10px;color:var(--ink);font-family:var(--font-body);font-size:13px;padding:11px 13px;outline:none;transition:border-color var(--dur-fast) ease}
+.field input:focus{border-color:var(--ai-line)}
+.auth-card .reg-only{display:none}
+.auth-card.reg .reg-only{display:block}
+.auth-err{min-height:15px;font-size:11.5px;color:var(--danger);margin:0 0 10px}
+.auth-alt{font-size:11.5px;color:var(--ink-faint);text-align:center;margin-top:13px}
+.auth-alt span{color:var(--ai);cursor:pointer;font-weight:600}
+/* 用户胶囊（登录后首页） */
+.brand-side{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.user-chip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-pill);padding:5px 6px 5px 5px}
+.user-chip[hidden]{display:none}
+.uavatar{width:22px;height:22px;border-radius:50%;background:var(--ai-soft);color:var(--ai);border:1px solid var(--ai-line);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.uname{font-size:11.5px;color:var(--ink-dim);max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ulogout{border:none;background:transparent;color:var(--ink-faint);cursor:pointer;padding:5px;border-radius:50%;display:flex;transition:color var(--dur-fast) ease}
+.ulogout:hover{color:var(--danger)}
 </style>
 </head>
 <body>
@@ -509,8 +535,38 @@ body{
   </div>
 
   <div class="screens">
+    <!-- ================= AUTH 登录注册 ================= -->
+    <section class="screen" id="scr-auth" data-active>
+      <div class="scroll" id="auth-scroll">
+        <div class="auth-wrap">
+          <div class="brand">
+            <div class="brand-mark">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M4 6v12l16-6-16-6z" fill="currentColor"/><path d="M4 18c-1.5 0-2-1.2-2-3s.5-3 2-3M20 12c1.5 0 2-1.2 2-3s-.5-3-2-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </div>
+            <div>
+              <div class="brand-name">会伴</div>
+              <div class="brand-sub">AI Meeting Copilot</div>
+            </div>
+          </div>
+          <h1 class="auth-title">先入册，再带上<br>你的 <em>AI 幕僚</em></h1>
+          <div class="auth-card" id="auth-card">
+            <div class="auth-tabs">
+              <button type="button" id="tab-login" class="on">登录</button>
+              <button type="button" id="tab-register">注册</button>
+            </div>
+            <div class="field"><label>用户名</label><input id="auth-name" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
+            <div class="field"><label>密码</label><input id="auth-pass" type="password" autocomplete="current-password"></div>
+            <div class="field reg-only"><label>昵称（注册选填）</label><input id="auth-nick" autocomplete="off" maxlength="20"></div>
+            <p class="auth-err" id="auth-err"></p>
+            <button class="btn" id="btn-auth">登录并进入</button>
+            <p class="auth-alt" id="auth-alt"><span>还没有账号？立即注册</span></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ================= HOME ================= -->
-    <section class="screen" id="scr-home" data-active>
+    <section class="screen" id="scr-home">
       <div class="scroll">
         <div class="brandbar">
           <div class="brand">
@@ -522,7 +578,16 @@ body{
               <div class="brand-sub">AI Meeting Copilot</div>
             </div>
           </div>
-          <div class="ai-status"><span class="pulse"></span>AI 待命</div>
+          <div class="brand-side">
+            <div class="ai-status"><span class="pulse"></span>AI 待命</div>
+            <div class="user-chip" id="user-chip" hidden>
+              <span class="uavatar" id="uavatar">友</span>
+              <span class="uname" id="uname">用户</span>
+              <button class="ulogout" id="btn-logout" aria-label="退出登录">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="hero">
@@ -800,21 +865,91 @@ if(location.protocol==='http:' || location.protocol==='https:'){
 
 /* ---------- DOM ---------- */
 var $ = function(id){ return document.getElementById(id); };
-var scrHome=$('scr-home'), scrMeet=$('scr-meeting'), scrSum=$('scr-summary');
+var scrHome=$('scr-home'), scrMeet=$('scr-meeting'), scrSum=$('scr-summary'), scrAuth=$('scr-auth');
 var transcript=$('transcript'), timerEl=$('timer'), attendeesEl=$('attendees');
 var askInput=$('ask-input'), sendBtn=$('btn-send');
 var toastEl=$('toast');
 
 function show(name){
   state.screen=name;
-  var map={home:scrHome, meeting:scrMeet, summary:scrSum};
+  var map={home:scrHome, meeting:scrMeet, summary:scrSum, auth:scrAuth};
   Object.keys(map).forEach(function(k){
     if(k===name){ map[k].setAttribute('data-active',''); }
     else{ map[k].removeAttribute('data-active'); }
   });
 }
-/* 初始渲染即直接可见（fail-open）：无 JS 时首页内容照常显示 */
-show('home');
+/* ---------- 登录注册 ---------- */
+var AUTH = { token:'', name:'', nick:'' };
+function authLoad(){ try{ var d=JSON.parse(localStorage.getItem('huiban_auth')||'null'); if(d&&d.token) AUTH=d; }catch(_){} }
+function authSave(){ try{ localStorage.setItem('huiban_auth', JSON.stringify(AUTH)); }catch(_){} }
+function authClear(){ AUTH={token:'',name:'',nick:''}; try{ localStorage.removeItem('huiban_auth'); }catch(_){} }
+function apiHeaders(){ var h={'Content-Type':'application/json'}; if(AUTH.token) h['Authorization']='Bearer '+AUTH.token; return h; }
+
+var authMode='login';
+function authErr(msg){ $('auth-err').textContent=msg||''; }
+function setAuthMode(m){
+  authMode=m;
+  $('auth-card').classList.toggle('reg', m==='register');
+  $('tab-login').classList.toggle('on', m==='login');
+  $('tab-register').classList.toggle('on', m==='register');
+  $('btn-auth').textContent = m==='login' ? '登录并进入' : '注册并进入';
+  $('btn-auth').disabled = false;
+  $('auth-alt').firstElementChild.textContent = m==='login' ? '还没有账号？立即注册' : '已有账号？返回登录';
+  authErr('');
+}
+$('tab-login').addEventListener('click', function(){ setAuthMode('login'); });
+$('tab-register').addEventListener('click', function(){ setAuthMode('register'); });
+$('auth-alt').addEventListener('click', function(){ setAuthMode(authMode==='login'?'register':'login'); });
+
+function enterApp(u){
+  if(u){ AUTH.name=u.name; AUTH.nick=u.nick; }
+  authSave();
+  $('user-chip').hidden=false;
+  $('uavatar').textContent=(AUTH.nick||AUTH.name||'友').slice(0,1).toUpperCase();
+  $('uname').textContent=AUTH.nick||AUTH.name||'';
+  show('home');
+}
+function doAuth(){
+  var name=$('auth-name').value.trim(), pass=$('auth-pass').value, nick=$('auth-nick').value.trim();
+  if(!name){ authErr('请输入用户名'); return; }
+  if(!pass){ authErr('请输入密码'); return; }
+  authErr('');
+  var btn=$('btn-auth'); btn.disabled=true; btn.textContent='验证中…';
+  var body = authMode==='login' ? {name:name,pass:pass} : {name:name,pass:pass,nick:nick};
+  fetch('/api/auth/'+(authMode==='login'?'login':'register'),{
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
+  }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+    .then(function(res){
+      setAuthMode(authMode);
+      if(!res.ok){ authErr(res.d && res.d.error || '请求失败'); return; }
+      AUTH.token=res.d.token;
+      enterApp(res.d);
+      toast(authMode==='login' ? '欢迎回来' : '注册成功 · 欢迎使用会伴','✓');
+    })
+    .catch(function(){ setAuthMode(authMode); authErr('网络异常 · 请重试'); });
+}
+$('btn-auth').addEventListener('click', doAuth);
+['auth-name','auth-pass','auth-nick'].forEach(function(id){
+  $(id).addEventListener('keydown', function(e){ if(e.key==='Enter') doAuth(); });
+});
+$('btn-logout').addEventListener('click', function(){
+  if(AUTH.token) fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+AUTH.token}}).catch(function(){});
+  authClear();
+  $('user-chip').hidden=true;
+  $('auth-name').value=''; $('auth-pass').value=''; $('auth-nick').value='';
+  setAuthMode('login'); show('auth'); toast('已退出登录');
+});
+
+/* 启动：本地 token 先校验，无效回登录屏（fail-open 初始显示 auth） */
+show('auth');
+setAuthMode('login');
+authLoad();
+if(AUTH.token){
+  fetch('/api/auth/me',{headers:{Authorization:'Bearer '+AUTH.token}})
+    .then(function(r){ if(!r.ok) throw 0; return r.json(); })
+    .then(function(u){ enterApp(u); })
+    .catch(function(){ authClear(); show('auth'); });
+}
 
 /* ---------- Utils ---------- */
 function fmt(sec){
@@ -1021,7 +1156,7 @@ function startRecognition(){
 /* 云端实时识别：麦克风 PCM 16k 推流 -> 后端代理 -> 腾讯云ASR */
 function startRealASR(){
   var proto=location.protocol==='https:'?'wss:':'ws:';
-  var ws=new WebSocket(proto+'//'+location.host+'/ws/asr');
+  var ws=new WebSocket(proto+'//'+location.host+'/ws/asr?token='+encodeURIComponent(AUTH.token||''));
   onsite.ws=ws;
   ws.onopen=function(){ startPcmPump(ws); };
   ws.onmessage=function(ev){
@@ -1083,7 +1218,7 @@ function getAnswer(question, m){
   if(BACKEND.llm){
     var ctx=(m && m.lines && m.lines.length) ? m.lines : (m && m.utterances) || [];
     return fetch('/api/chat',{
-      method:'POST', headers:{'Content-Type':'application/json'},
+      method:'POST', headers:apiHeaders(),
       body:JSON.stringify({ question:question, context:ctx })
     }).then(function(r){ return r.json(); })
       .then(function(d){ return d.answer || mockAnswer(question); })
@@ -1411,7 +1546,7 @@ function finishMeeting(){
     if(BACKEND.llm && m.utterances.length){
       toast('会伴正在整理纪要…','✓');
       fetch('/api/summary',{
-        method:'POST', headers:{'Content-Type':'application/json'},
+        method:'POST', headers:apiHeaders(),
         body:JSON.stringify({ title:m.title, utterances:m.utterances, qa:m.qa })
       }).then(function(r){ return r.json(); }).then(function(s){
         if(!s || !s.lead){ fallback(); return; }
